@@ -1,6 +1,7 @@
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
 .venv/
 venv/
 
@@ -14,3 +15,9 @@ Thumbs.db
 
 # Downloaded research materials
 downloads/
+
+# Build artifacts (PyInstaller / Inno Setup)
+build/
+dist/
+installer_output/
+*.iss.bak
