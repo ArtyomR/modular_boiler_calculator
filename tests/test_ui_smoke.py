@@ -11,8 +11,16 @@ from contextlib import contextmanager
 
 import pytest
 
+from boiler_calculator import ui as ui_module
 from boiler_calculator.calc_core import POWER_LIST_KW
-from boiler_calculator.ui import DEMO_NOTICE, NO_POWER_NOTICE, CalculatorApp
+from boiler_calculator.price_source import FALLBACK_NOTICE, PriceSourceResult
+from boiler_calculator.ui import (
+    DEMO_NOTICE,
+    NO_POWER_NOTICE,
+    REFRESH_BUTTON_TEXT,
+    SOURCE_DISK_TEXT,
+    CalculatorApp,
+)
 
 tk = pytest.importorskip("tkinter")
 
@@ -27,11 +35,11 @@ def _make_root():
 
 
 @contextmanager
-def ui_app(price_data=None, load_error=None):
+def ui_app(price_data=None, load_error=None, **kwargs):
     """Приложение в скрытом окне; корень Tk уничтожается в любом случае."""
     root = _make_root()
     try:
-        yield CalculatorApp(root, price_data, load_error)
+        yield CalculatorApp(root, price_data, load_error, **kwargs)
     finally:
         root.destroy()
 
@@ -186,3 +194,100 @@ def test_load_error_dialog_without_crash(monkeypatch):
         app.root.mainloop()
         assert shown and "не найден" in shown[0][1]
         assert "disabled" in app.power_box.state()  # ввод заблокирован, приложение живо
+
+
+# --- источник цен — Яндекс Диск (change v2-yandex-disk-price-source, tasks.md 2.1–2.3) ---
+
+
+def _patch_get_price_data(monkeypatch, result: PriceSourceResult):
+    monkeypatch.setattr(ui_module, "get_price_data", lambda: result)
+
+
+def test_source_label_and_refresh_button_present(price_data):
+    """Кнопка обновления и статус источника в интерфейсе (tasks.md 2.1, 2.2)."""
+    with ui_app(price_data, source_text=SOURCE_DISK_TEXT) as app:
+        app.root.update()
+        assert app.refresh_button.cget("text") == REFRESH_BUTTON_TEXT
+        assert app.source_label.cget("text") == SOURCE_DISK_TEXT
+
+
+def test_fallback_notice_is_prominent(price_data):
+    """Fallback-пометка «Диск недоступен — цены из локального файла» заметна (спека v2)."""
+    with ui_app(price_data, source_text=FALLBACK_NOTICE, source_fallback=True) as app:
+        app.root.update()
+        assert app.source_label.cget("text") == FALLBACK_NOTICE
+        assert str(app.source_label.cget("foreground")) == ui_module.SOURCE_ERROR_COLOR
+
+
+def test_refresh_success_rebuilds_options_and_recalculates(price_data, monkeypatch):
+    """Успешное обновление: цены заменены, выделения сброшены, пересчёт (tasks.md 2.2)."""
+    _patch_get_price_data(monkeypatch, PriceSourceResult(price_data=price_data))
+    with ui_app(price_data, source_text=SOURCE_DISK_TEXT) as app:
+        app.root.update()
+        app.power_var.set("1000")
+        app.option_vars["O-01"].set(True)
+        app.recalculate()
+        app.root.update()
+
+        app._refresh_prices()
+        app.root.update()
+
+        assert app.option_vars["O-01"].get() is False  # выделения сброшены
+        assert app.source_label.cget("text") == SOURCE_DISK_TEXT
+        rows = _summary_rows(app)
+        assert ("Мощность котельной", "1000 кВт") in rows  # пересчёт выполнен
+
+
+def test_refresh_error_keeps_previous_prices(price_data, monkeypatch):
+    """Ошибка обновления: messagebox, прежние цены и выделения сохранены (tasks.md 2.2)."""
+    shown: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ui_module.messagebox, "showerror", lambda title, message: shown.append((title, message))
+    )
+    _patch_get_price_data(
+        monkeypatch,
+        PriceSourceResult(
+            load_error="Не удалось скачать файл цен с Яндекс Диска (сеть недоступна); "
+            "резервный локальный файл недоступен: файл не найден"
+        ),
+    )
+    with ui_app(price_data) as app:
+        app.root.update()
+        app.power_var.set("1000")
+        app.option_vars["O-01"].set(True)
+        app.recalculate()
+        app.root.update()
+
+        app._refresh_prices()
+        app.root.update()
+
+        assert shown and "Яндекс Диска" in shown[-1][1]
+        assert app.option_vars["O-01"].get() is True  # прежнее выделение сохранено
+        assert dict(_summary_rows(app))["ИТОГО с НДС"] == "16 635 924"  # прежние цены
+
+
+def test_refresh_recovers_from_load_error(price_data, monkeypatch):
+    """После ошибки загрузки кнопка восстанавливает расчёт без перезапуска (спека v2)."""
+    monkeypatch.setattr(
+        "boiler_calculator.ui.messagebox.showerror", lambda title, message: None
+    )
+    _patch_get_price_data(monkeypatch, PriceSourceResult(price_data=price_data))
+    with ui_app(None, "Файл цен не найден") as app:
+        app.root.update()
+        assert "disabled" in app.power_box.state()
+
+        app._refresh_prices()
+        app.root.update()
+
+        assert app.price_data is price_data
+        assert "readonly" in app.power_box.state()  # ввод снова доступен
+        assert app.option_vars  # опции построены
+        assert app.source_label.cget("text") == SOURCE_DISK_TEXT
+
+
+def test_new_ui_texts_are_russian(price_data):
+    """Новые надписи интерфейса на русском языке (R-18, tasks.md 2.3)."""
+    with ui_app(price_data, source_text=FALLBACK_NOTICE, source_fallback=True) as app:
+        texts = _all_texts(app.root)
+        assert REFRESH_BUTTON_TEXT in texts
+        assert FALLBACK_NOTICE in texts

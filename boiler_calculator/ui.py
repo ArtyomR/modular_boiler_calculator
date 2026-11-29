@@ -16,11 +16,15 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter
 
 from .calc_core import POWER_LIST_KW, CalculationResult, calculate, chart_totals
-from .paths import DEFAULT_PRICES_PATH
-from .price_file import PriceData, PriceFileError, load_prices
+from .price_file import PriceData
+from .price_source import get_price_data
 
 DEMO_NOTICE = "Демонстрационная версия. Цены условные."
 NO_POWER_NOTICE = "Укажите мощность котельной"
+REFRESH_BUTTON_TEXT = "Обновить цены с Диска"  # спека price-file-access v2
+SOURCE_DISK_TEXT = "Цены: Яндекс Диск"
+SOURCE_ERROR_COLOR = "#B00000"  # заметная пометка fallback (спека v2)
+SOURCE_NORMAL_COLOR = "#444444"
 
 
 def _rub_str(amount: int) -> str:
@@ -30,7 +34,14 @@ def _rub_str(amount: int) -> str:
 class CalculatorApp:
     """Главное окно приложения."""
 
-    def __init__(self, root: tk.Tk, price_data: PriceData | None, load_error: str | None):
+    def __init__(
+        self,
+        root: tk.Tk,
+        price_data: PriceData | None,
+        load_error: str | None,
+        source_text: str | None = None,
+        source_fallback: bool = False,
+    ):
         self.root = root
         self.price_data = price_data
         root.title("Калькулятор стоимости модульных котельных")
@@ -42,10 +53,12 @@ class CalculatorApp:
         self.temperature_var = tk.StringVar()  # FR-06: температура
         self.climate_var = tk.StringVar()  # FR-06: климатические условия
         self.option_vars: dict[str, tk.BooleanVar] = {}
+        self.source_text = source_text  # статус источника цен (спека price-file-access v2)
 
         self._build_input_panel()
         self._build_results_panel()
-        self._update_option_visibility()
+        if self.source_text:
+            self._set_source_text(self.source_text, source_fallback)
         if load_error:
             self._show_load_error(load_error)
         else:
@@ -83,19 +96,7 @@ class CalculatorApp:
         )
         self.options_frame = ttk.Frame(panel)
         self.options_frame.pack(anchor="w")
-        if self.price_data is not None:
-            for option_id in sorted(self.price_data.options):
-                option = self.price_data.options[option_id]
-                var = tk.BooleanVar(value=False)
-                self.option_vars[option_id] = var
-                check = ttk.Checkbutton(
-                    self.options_frame,
-                    text=option.label,
-                    variable=var,
-                    command=self.recalculate,
-                )
-                check.grid(sticky="w", pady=1)
-                check.option_id = option_id  # type: ignore[attr-defined]
+        self._rebuild_options()
 
         ttk.Label(panel, text="Прочие параметры (в демо-версии на стоимость не влияют)",
                   font=("", 10, "bold")).pack(anchor="w", pady=(12, 4))
@@ -114,6 +115,16 @@ class CalculatorApp:
     def _build_results_panel(self) -> None:
         panel = ttk.Frame(self.root, padding=10)
         panel.pack(side="left", fill="both", expand=True)
+
+        # Кнопка обновления и статус источника цен (спека price-file-access v2)
+        source_row = ttk.Frame(panel)
+        source_row.pack(fill="x", pady=(0, 4))
+        self.refresh_button = ttk.Button(
+            source_row, text=REFRESH_BUTTON_TEXT, command=self._refresh_prices
+        )
+        self.refresh_button.pack(side="left")
+        self.source_label = ttk.Label(source_row, text="", foreground=SOURCE_NORMAL_COLOR)
+        self.source_label.pack(side="left", padx=(10, 0))
 
         self.status_label = ttk.Label(panel, text="", foreground="#B00000")
         self.status_label.pack(anchor="w", pady=(0, 4))
@@ -136,6 +147,56 @@ class CalculatorApp:
         self.chart_canvas.get_tk_widget().pack(fill="both", expand=True)
 
     # --- поведение -------------------------------------------------------------
+
+    def _set_source_text(self, text: str, is_fallback: bool = False) -> None:
+        """Статус источника цен; fallback — заметная красная пометка (спека v2)."""
+        self.source_text = text
+        self.source_label.config(
+            text=text,
+            foreground=SOURCE_ERROR_COLOR if is_fallback else SOURCE_NORMAL_COLOR,
+        )
+
+    def _rebuild_options(self) -> None:
+        """Перестроить чекбоксы опций по новым ценам (перечень мог измениться)."""
+        for widget in self.options_frame.winfo_children():
+            widget.destroy()
+        self.option_vars = {}
+        if self.price_data is not None:
+            for option_id in sorted(self.price_data.options):
+                option = self.price_data.options[option_id]
+                var = tk.BooleanVar(value=False)
+                self.option_vars[option_id] = var
+                check = ttk.Checkbutton(
+                    self.options_frame,
+                    text=option.label,
+                    variable=var,
+                    command=self.recalculate,
+                )
+                check.grid(sticky="w", pady=1)
+                check.option_id = option_id  # type: ignore[attr-defined]
+        self._update_option_visibility()
+
+    def _refresh_prices(self) -> None:
+        """Кнопка «Обновить цены с Диска»: повторная загрузка без перезапуска (спека v2)."""
+        was_error = self.price_data is None
+        result = get_price_data()
+        if result.price_data is None:
+            message = result.load_error or "Не удалось получить цены с Яндекс Диска"
+            if was_error:
+                self._show_load_error(message)  # расчёт так и недоступен (R-06)
+            else:
+                messagebox.showerror("Обновление цен", message)  # прежние цены сохранены
+            return
+        self.price_data = result.price_data
+        if was_error:
+            self.power_box.config(state="readonly")  # восстановление после ошибки загрузки
+        self._rebuild_options()  # выделения сбрасываются: перечень опций мог измениться
+        self._set_source_text(
+            result.fallback_notice or SOURCE_DISK_TEXT,
+            is_fallback=result.fallback_notice is not None,
+        )
+        self.status_label.config(text="")
+        self.recalculate()
 
     def _show_load_error(self, message: str) -> None:
         """Ошибка файла цен: сообщение без аварийного завершения (specs/app-shell)."""
@@ -230,14 +291,16 @@ class CalculatorApp:
 
 
 def main() -> None:
-    """Точка входа: загрузка файла цен и запуск главного окна (specs/app-shell)."""
+    """Точка входа: цены с Яндекс Диска (или fallback) и запуск окна (specs/app-shell, спека v2)."""
     root = tk.Tk()
-    try:
-        price_data: PriceData | None = load_prices(DEFAULT_PRICES_PATH)
-        load_error: str | None = None
-    except PriceFileError as exc:  # отсутствие/повреждение файла — сообщение, не крах (R-06)
-        price_data, load_error = None, str(exc)
-    CalculatorApp(root, price_data, load_error)
+    result = get_price_data()
+    CalculatorApp(
+        root,
+        result.price_data,
+        result.load_error,
+        source_text=(result.fallback_notice or SOURCE_DISK_TEXT) if result.price_data else None,
+        source_fallback=result.fallback_notice is not None,
+    )
     root.mainloop()
 
 

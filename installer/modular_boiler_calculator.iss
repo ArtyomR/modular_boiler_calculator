@@ -1,15 +1,15 @@
-; Установщик Modular Boiler Calculator (демо-версия 1, tasks.md 5.2; R-02: установщик, без автообновления).
+; Установщик Modular Boiler Calculator (демо-версия 2 — файл цен на Яндекс Диске; R-02: установщик, без автообновления).
 ; Сборка: ISCC.exe installer\modular_boiler_calculator.iss (после PyInstaller-сборки dist\ModularBoilerCalculator).
 
 [Setup]
 AppId={{6A2C9F1E-4B7D-4E3A-9C58-2D1F0A7B5C64}}
 AppName=Modular Boiler Calculator
-AppVersion=1.0.0
-AppVerName=Modular Boiler Calculator 1.0.0 (демонстрационная версия)
+AppVersion=1.1.0
+AppVerName=Modular Boiler Calculator 1.1.0 (демонстрационная версия)
 DefaultDirName={localappdata}\Programs\ModularBoilerCalculator
 DefaultGroupName=Modular Boiler Calculator
 OutputDir=..\installer_output
-OutputBaseFilename=ModularBoilerCalculator-Setup-1.0.0
+OutputBaseFilename=ModularBoilerCalculator-Setup-1.1.0
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
