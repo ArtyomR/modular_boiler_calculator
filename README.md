@@ -30,8 +30,7 @@
 ## Установка (готовый установщик)
 
 Готовый установщик для Windows: **`installer_output\ModularBoilerCalculator-Setup-1.0.0.exe`**
-(~29 МБ; путь относительно корня проекта; полный путь на этой машине:
-`C:\Artyom\Курсы\261109 Фриланс с гарантией\У15 Калькулятор стоимости\modular_boiler_calculator\installer_output\ModularBoilerCalculator-Setup-1.0.0.exe`).
+(~29 МБ; путь относительно корня проекта).
 
 Установка per-user, без прав администратора и без автообновления (R-02):
 программа ставится в `%LOCALAPPDATA%\Programs\ModularBoilerCalculator`,
