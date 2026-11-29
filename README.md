@@ -27,6 +27,18 @@
 (Этап 2), экспорт/печать сметы, загрузка пользовательских спецификаций,
 автообновление.
 
+## Установка (готовый установщик)
+
+Готовый установщик для Windows: **`installer_output\ModularBoilerCalculator-Setup-1.0.0.exe`**
+(~29 МБ; путь относительно корня проекта; полный путь на этой машине:
+`C:\Artyom\Курсы\261109 Фриланс с гарантией\У15 Калькулятор стоимости\modular_boiler_calculator\installer_output\ModularBoilerCalculator-Setup-1.0.0.exe`).
+
+Установка per-user, без прав администратора и без автообновления (R-02):
+программа ставится в `%LOCALAPPDATA%\Programs\ModularBoilerCalculator`,
+ярлык — в меню «Пуск»; файл цен `data/prices_demo.xlsx` входит в поставку.
+Если файла установщика нет — соберите его командами из раздела
+«Сборка установщика Windows» ниже.
+
 ## Запуск из исходников
 
 Требования: Windows 10/11, Python 3.12 (в проекте используется venv, созданный uv).
@@ -61,8 +73,9 @@ python -m venv .venv          # или: uv venv
 
 # 2. Установщик (Inno Setup 6, ISCC.exe):
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\modular_boiler_calculator.iss
-# результат: installer_output\ModularBoilerCalculator-Setup-1.0.0.exe
 ```
+
+Результат сборки — установщик по пути **`installer_output\ModularBoilerCalculator-Setup-1.0.0.exe`** (см. раздел «Установка»).
 
 Установщик копирует приложение и `data/prices_demo.xlsx` в каталог установки
 (per-user, без автообновления). Быстрая проверка сборки без запуска GUI:
